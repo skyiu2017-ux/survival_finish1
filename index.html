@@ -1223,7 +1223,7 @@ function playBeat(who,b,next){
     if(checkDeath()) return;
     cont(next);
   };
-  if(who==='marie' && b.quiz?.has==='서부 전선, 땅을 파고' && !loadOpeningHistory().includes('mc:'+LETTER_INDEX)){
+  if(who==='marie' && b.quiz?.has==='서부 전선, 땅을 파고' && !S.used.mc.has(LETTER_INDEX) && !loadOpeningHistory().includes('mc:'+LETTER_INDEX)){
     log('마리가 아버지의 편지에서 같은 마을 이름을 두 번 짚었다. “봄에도, 가을에도 여기였대요. 그렇게 오래 싸우고도 왜 같은 곳에 있었을까요?”','beat');
     S.forceIdx={kind:'mc',i:LETTER_INDEX};
     return puzzle('mc','마리에게 답한다',right=>{
@@ -1878,20 +1878,33 @@ function voiceScene(next){
 }
 /* ================= 숨은 감염자: 추리 사건 ================= */
 const REFUGEES=['피에르(제빵사)','헬레나(폴란드에서 온 하녀)','요프(네덜란드 대학생)','마틸드(우체국 직원)','앙드레(철도원)','소피(초등학교 교사)','토마스(탄광 광부)','클라라(수녀)','에두아르(농부)','이다(전화 교환원)'];
-function oxPick(want){
-  const today=iso(curDate());
-  const c=OX.map((q,i)=>i).filter(i=>OX[i].a===want&&(!OX[i].av||OX[i].av<=today)&&!OX[i].intel&&!S.usedSus.has(i)&&!S.used.ox.has(i));
-  const alt=OX.map((q,i)=>i).filter(i=>OX[i].a===want&&!S.usedSus.has(i));const i=pick(c.length?c:alt.length?alt:OX.map((q,i)=>i).filter(i=>OX[i].a===want));S.usedSus.add(i);S.used.ox.add(i);S.quizTopics=S.quizTopics||{};S.quizTopics[quizTopic('ox',i)]=S.day;return i;
+function suspectClues(){
+  const fresh=questionPool('ox','suspect').fresh.filter(i=>!S.usedSus.has(i));
+  const truths=shuffle(fresh.filter(i=>OX[i].a)).slice(0,2);
+  const lies=fresh.filter(i=>!OX[i].a);
+  if(truths.length<2||!lies.length)return null;
+  return {truths,lie:pick(lies)};
 }
 function suspectsEvent(done){
   const names=shuffle(REFUGEES).slice(0,3), bad=rnd(0,2);
   log('🧳 눈보라를 뚫고 피난민 셋이 찾아왔다. 모두 지쳐 쓰러지기 직전이다.','story');
   log(say(['그런데 마리가 낮게 속삭였다. "셋 중 한 사람 팔에 붕대가 감겨 있었어요. 지금은 모두 소매를 내리고 있고요."','그런데 에밀이 낮게 속삭였다. "셋 중 하나가 팔을 감싸 쥐고 있었어. 지금은 다들 소매를 내렸군."','그런데 당신은 보았다. 셋 중 한 사람의 팔에 감겨 있던 붕대를. 지금은 모두 소매를 내리고 있다.'])+' 열병은 기억부터 지운다. 대답을 들어 보면 알 수 있다.','story');
   const round=(n)=>{
-    const lines=names.map((nm,i)=>{ const qi=oxPick(i!==bad); return {nm,qi}; });
+    const clues=suspectClues();
+    if(!clues){
+      log('새로 대조할 진술이 부족해 오늘은 셋을 격리하고 지켜보기로 했다.','info');
+      return cont(done,'계속');
+    }
+    const lines=names.map((nm,i)=>({nm,qi:i===bad?clues.lie:clues.truths.pop()}));
+    for(const {qi} of lines){
+      S.usedSus.add(qi);S.used.ox.add(qi);
+      S.quizTopics[quizTopic('ox',qi)]=S.day;
+      S.quizHistory.push({kind:'ox',idx:qi,day:S.day});
+      commitQuizSelection('ox',qi);
+    }
     log(`<b>🕵️ ${n===1?'첫':'두'} 번째 질문</b><br>당신은 셋에게 각자 기억하는 것을 하나씩 말해 보라고 했다.<br>`+lines.map(l=>`· <b>${l.nm}</b>: 「${OX[l.qi].q}」`).join('<br>')+'<br><span class="sys">감염자는 틀린 기억을 사실처럼 말한다. 누구의 말이 틀렸는가?</span>','q');
     const opts=lines.map((l,i)=>({label:`${l.nm.split('(')[0]}의 말이 틀렸다`,sub:'그 사람을 지하 창고에 가둔다',fn:()=>verdict(i,lines)}));
-    if(n===1) opts.push({label:'한 번 더 묻는다',sub:'시간이 지체되어 오늘 밤 습격 +3',cls:'ghost',fn:()=>{ S.nextAttack+=3; render(); log('당신은 시간을 들여 한 번 더 묻기로 했다. 해가 기울고 있다.','sys'); round(2); }});
+    if(n===1 && suspectClues()) opts.push({label:'한 번 더 묻는다',sub:'시간이 지체되어 오늘 밤 습격 +3',cls:'ghost',fn:()=>{ S.nextAttack+=3; render(); log('당신은 시간을 들여 한 번 더 묻기로 했다. 해가 기울고 있다.','sys'); round(2); }});
     opts.push({label:'셋 모두 돌려보낸다',sub:'안전하지만 사기 하락',cls:'ghost',fn:()=>{ log('셋은 눈보라 속으로 돌아갔다. 그중 둘은 아무 죄도 없었다.','bad'); change({mo:-6}); note('피난민 셋을 모두 돌려보냈다'); done(); }});
     choices(opts);
   };
@@ -2474,7 +2487,7 @@ function dfBoss(st){ return st.z.find(z=>z.boss&&z.hp>0); }
 function dfBossHit(st){ const b=dfBoss(st); if(!b) return; b.hp--; b.hit=.5; b.stun=1.8; b.x=Math.min(DF.SPAWNX,b.x+26); st.shake=.5; st.fx.push({k:'bossHit',x:b.x,t:.6}); }
 function dfHeadless(P,place){ const st=dfCreate(P,place); let next=0;
   while(!st.done){ dfStep(st,.1); const b=dfBoss(st);
-    if(b && st.t>=next){ next=st.t+(next?6:3); if(P.ask){ st.bq=(st.bq||0)+1; P.ask(r=>{ if(r){ st.br=(st.br||0)+1; dfBossHit(st);} else b.spd*=1.15; }); } } }
+    if(b && st.t>=next){ next=st.t+(next?6:3); if(P.ask){ st.bq=(st.bq||0)+1; P.ask(r=>{ if(r){ st.br=(st.br||0)+1; dfBossHit(st);} else b.spd*=1.15; },st); } } }
   return dfResult(st); }
 
 /* ---------- 그림: 배경 (한 번만 그린다) ---------- */
@@ -2961,20 +2974,33 @@ function dfAskData(st={}){
       && /(무엇|누구|어느|어떤|나라|사건|정책|운동|제도|인물|조약|전투|혁명|체제|기구|조직|선언|회의|이론|사상)/.test(Q.q))
       candidates.push({kind:'mc',i,Q:{h:Q.q,a:[answer]}});
   }
-  let pool=candidates.filter(c=>!c.Q.a.some(a=>seen.has(norm(a))));
-  if(!pool.length){
-    seen.clear();
-    pool=candidates.filter(c=>!c.Q.a.some(a=>st.bossQuizLast?.includes(norm(a))));
-    if(!pool.length)pool=candidates;
-  }
+  // Prefer unseen questions across activities. Once exhausted, rotate through
+  // the least recently asked questions, including earlier draws in this fight.
   const fresh=c=>!S.used[c.kind].has(c.i);
-  const last=c=>{for(let j=S.quizHistory.length-1;j>=0;j--){const h=S.quizHistory[j];if(h.kind===c.kind&&h.idx===c.i)return h.day;}return -Infinity;};
-  let choices=[pool.filter(c=>c.kind==='cho'&&fresh(c)),pool.filter(c=>c.kind==='mc'&&fresh(c)),pool.filter(c=>c.kind==='cho'&&S.day-last(c)>=21),pool.filter(c=>c.kind==='cho'),pool].find(a=>a.length);
+  let choices=candidates.filter(fresh);
+  const recap=!choices.length;
+  if(recap){
+    const last=new Map(S.quizHistory.map((q,n)=>[q.kind+':'+q.idx,n]));
+    const age=c=>last.get(c.kind+':'+c.i)??-1;
+    const avoidLast=c=>!c.Q.a.some(a=>st.bossQuizLast?.includes(norm(a)));
+    const other=candidates.filter(avoidLast);
+    const pool=other.length?other:candidates;
+    const oldest=Math.min(...pool.map(age));
+    choices=pool.filter(c=>age(c)===oldest);
+  }
+  let novel=choices.filter(c=>!c.Q.a.some(a=>seen.has(norm(a))));
+  if(!novel.length){
+    seen.clear();
+    novel=choices.filter(c=>!c.Q.a.some(a=>st.bossQuizLast?.includes(norm(a))));
+  }
+  if(novel.length)choices=novel;
+  const originalClues=choices.filter(c=>c.kind==='cho');
+  if(originalClues.length)choices=originalClues;
   const keys=typeof quizStageKeys==='function'?quizStageKeys():null;
   if(keys?.length){const sub=choices.filter(c=>keys.some(k=>JSON.stringify(c.Q).includes(k)));if(sub.length&&Math.random()<.8)choices=sub;}
   const diverse=choices.filter(c=>quizArea(c.kind,c.i)!==st.bossQuizArea);
   if(diverse.length)choices=diverse;
-  const c=choices[Math.floor(Math.random()*choices.length)],recap=!fresh(c);
+  const c=pick(choices);
   st.bossQuizLast=c.Q.a.map(norm);
   st.bossQuizLast.forEach(a=>seen.add(a));
   st.bossQuizArea=quizArea(c.kind,c.i);
@@ -2989,7 +3015,7 @@ function dfAnswer(d,ok){
   if(ok){S.correct++;S.streak++;S.maxStreak=Math.max(S.maxStreak,S.streak);if(!d.recap)change({kn:1});}
   else {S.streak=0;S.missed.push({q:`[거인 앞에서 외친 말] ${d.Q.h} (${d.code})`,a:d.Q.a[0],e:''});scheduleReview(d.kind,d.i);}
 }
-function dfHeadlessAsk(cb){ const d=dfAskData(); const ok=Math.random()<.6; dfAnswer(d,ok); cb(ok); }
+function dfHeadlessAsk(cb,st){ const d=dfAskData(st); const ok=Math.random()<.6; dfAnswer(d,ok); cb(ok); }
 
 /* ---------- 화면과 조작 ---------- */
 function dfOpen(P,done){
@@ -3054,7 +3080,7 @@ function dfOpen(P,done){
     const b=dfBoss(st); if(!b){ bp.classList.add('hidden'); bossOn=false; return; }
     const d=dfAskData(st); st.bq=(st.bq||0)+1;
     bp.classList.remove('hidden');
-    bp.innerHTML=`<b>🗿 기억을 삼킨 거인</b> <span style="color:#e7b6ff">${'■'.repeat(b.hp)}${'□'.repeat(b.max-b.hp)}</span> <span class="sys">— 총알이 튕겨 나간다! 역사를 외쳐라</span><br>단서: ${d.Q.h} <span class="dfcode">${d.code}</span>`+
+    bp.innerHTML=`<b>🗿 기억을 삼킨 거인</b> <span style="color:#e7b6ff">${'■'.repeat(b.hp)}${'□'.repeat(b.max-b.hp)}</span> <span class="sys">— 총알이 튕겨 나간다! 역사를 외쳐라</span><br>${d.recap?'📚 복습 · ':''}단서: ${d.Q.h} <span class="dfcode">${d.code}</span>`+
       `<div class="row"><input id="dfIn" placeholder="개념 입력 (띄어쓰기 상관없음)" autocomplete="off" enterkeyhint="send"><button class="primary" id="dfShout">외친다!</button><button class="ghost" id="dfPass">모르겠다</button></div>`;
     const inp=document.getElementById('dfIn'); setTimeout(()=>{ try{inp.focus();}catch(e){} },50);
     const norm=x=>x.replace(/[\s·.ㆍ]/g,'').toLowerCase();
@@ -4264,7 +4290,7 @@ function peaceEnding(){
       ['1945-06-27','1945-08-07','1945-08-16','1945-10-25','1945-11-21'].forEach(k=>{ const ev=CALENDAR[k]; if(ev) log(`${ev.t} <span class="sys">(${k.slice(0,4)}년 ${+k.slice(5,7)}월 ${+k.slice(8)}일)</span><br>${stripDead(ev.m)}`,'radio'); });
       log('평화가 온 것 같았다. 사람들은 다시는 이런 전쟁이 없도록 국제 연합을 만들고, 전쟁 범죄를 재판정에 세웠다.','story');
       const after=[['ox','독일은 1945년 5월 연합국에 무조건 항복하였다'],['mc','국제 연합 헌장을 바탕으로 세워져'],['mc','나치 독일의 전쟁 지도자들을 반인도적 범죄']];
-      const review=(k,next)=>{ if(k>=after.length) return next(); const [kind,has]=after[k]; const src={mc:MC,ox:OX}[kind]; const i=src.findIndex(x=>(x.q||'').includes(has)); if(i<0) return review(k+1,next);
+      const review=(k,next)=>{ if(k>=after.length) return next(); const [kind,has]=after[k]; const src={mc:MC,ox:OX}[kind]; const i=src.findIndex(x=>(x.q||'').includes(has)); if(i<0||S.used[kind].has(i)) return review(k+1,next);
         S.forceIdx={kind,i}; puzzle(kind,`🕊️ 전쟁 뒤의 기억 ${k+1}/${after.length}`,()=>review(k+1,next),'judge'); };
       log('종전 소식을 정리하며 생존 일지의 마지막 장을 쓴다. 열병이 지나간 지금, 무엇을 기억하고 있는지 마지막으로 확인해 보자.','info');
       review(0,()=>cont(()=>{
