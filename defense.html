@@ -3752,7 +3752,7 @@ function dfAskData(st={}){
   S.quizRecap=false;
   S.quizTopics=S.quizTopics||{};
   S.quizHistory=S.quizHistory||[];
-  const seen=st.bossQuizAnswers||(st.bossQuizAnswers=new Set());
+  const seen=S.bossQuizAnswers||(S.bossQuizAnswers=new Set());
   const norm=x=>x.replace(/[\s·.ㆍ]/g,'').toLowerCase();
   const cho=questionPool('cho','boss'), mc=questionPool('mc','boss');
   const candidates=cho.avail.map(i=>({kind:'cho',i,Q:CHO[i]}));
@@ -3771,7 +3771,7 @@ function dfAskData(st={}){
   if(recap){
     const last=new Map(S.quizHistory.map((q,n)=>[q.kind+':'+q.idx,n]));
     const age=c=>last.get(c.kind+':'+c.i)??-1;
-    const avoidLast=c=>!c.Q.a.some(a=>st.bossQuizLast?.includes(norm(a)));
+    const avoidLast=c=>!c.Q.a.some(a=>S.bossQuizLast?.includes(norm(a)));
     const other=candidates.filter(avoidLast);
     const pool=other.length?other:candidates;
     const oldest=Math.min(...pool.map(age));
@@ -3780,7 +3780,7 @@ function dfAskData(st={}){
   let novel=choices.filter(c=>!c.Q.a.some(a=>seen.has(norm(a))));
   if(!novel.length){
     seen.clear();
-    novel=choices.filter(c=>!c.Q.a.some(a=>st.bossQuizLast?.includes(norm(a))));
+    novel=choices.filter(c=>!c.Q.a.some(a=>S.bossQuizLast?.includes(norm(a))));
   }
   if(novel.length)choices=novel;
   const originalClues=choices.filter(c=>c.kind==='cho');
@@ -3790,8 +3790,8 @@ function dfAskData(st={}){
   const diverse=choices.filter(c=>quizArea(c.kind,c.i)!==st.bossQuizArea);
   if(diverse.length)choices=diverse;
   const c=pick(choices);
-  st.bossQuizLast=c.Q.a.map(norm);
-  st.bossQuizLast.forEach(a=>seen.add(a));
+  S.bossQuizLast=c.Q.a.map(norm);
+  S.bossQuizLast.forEach(a=>seen.add(a));
   st.bossQuizArea=quizArea(c.kind,c.i);
   S.used[c.kind].add(c.i);
   S.quizTopics[quizTopic(c.kind,c.i)]=S.day;
