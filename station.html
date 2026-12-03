@@ -46,6 +46,8 @@ function makeCourse(){
    return {kind:kinds.findIndex(k=>k.id===id),scale:i<7?1:i<15?1.08:1.15,at:center+offset+(Math.random()-.5)*.035,rush,hit:false,passed:false};
  });
 }
+const jumpBufferSeconds=.14, tapVelocity=455;
+let queuedUntil=-1;
 let best=0,impactAt=-10;
 const bestKey='rs-explore-best-v1-'+place;
 try{best=Math.max(0,Math.min(count,Number(localStorage.getItem(bestKey))||0));}catch{}
@@ -54,16 +56,22 @@ let mode,time,height,velocity,held,airtime,clears,obstacles,last,frame,reported;
 function bonus(){return clears>=15?2:clears>=7?1:0;}
 function reset(){
  mode='ready';time=height=velocity=airtime=clears=0;held=reported=false;last=null;
- impactAt=-10;obstacles=makeCourse();
- message.textContent='짧게 누르면 낮은 점프 · 꾹 누르면 높은 점프   |   7개 통과 +1 · 15개 통과 +2 · 전부 통과 시 무작위 보급 +1'+(best?' · 이 장소 최고 '+best+'개':'');
+ impactAt=-10;queuedUntil=-1;obstacles=makeCourse();
+ message.textContent='화면이나 점프 버튼을 톡 눌러 장애물을 넘으세요. 높은 장애물은 꾹! (키보드: 스페이스바)   |   7개 통과 +1 · 15개 통과 +2 · 전부 통과 시 무작위 보급 +1'+(best?' · 이 장소 최고 '+best+'개':'');
  action.textContent='도전 시작';leave.hidden=!embedded;draw();
 }
 function jump(){
- if(mode!=='run'||height>0||held)return;
- held=true;velocity=484;airtime=0;height=.01;
+ if(mode!=='run'||held)return;
+ held=true;
+ if(height===0)takeOff();
+ else queuedUntil=time+jumpBufferSeconds;
+}
+function takeOff(){
+ queuedUntil=-1;
+ velocity=held?484:tapVelocity;airtime=0;height=.01;
 }
 function release(){
- if(held&&velocity>315)velocity=315;
+ if(held&&velocity>tapVelocity)velocity=tapVelocity;
  held=false;
 }
 function start(){mode='run';action.textContent='점프';last=null;frame=requestAnimationFrame(tick);}
@@ -89,13 +97,16 @@ function bindSurface(el){
    if(el===action&&mode==='ready')return;
    e.preventDefault();el.setPointerCapture(e.pointerId);press();
  });
- for(const event of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(event,release);
+ el.addEventListener('pointerup',release);
+ el.addEventListener('pointercancel',clearInput);
+ el.addEventListener('lostpointercapture',()=>{if(held)clearInput();});
 }
 bindSurface(canvas);bindSurface(action);
 window.addEventListener('keydown',e=>{if(e.code==='Space'&&mode!=='end'&&document.activeElement!==leave){e.preventDefault();if(!e.repeat)press();}});
 window.addEventListener('keyup',e=>{if(e.code==='Space'){release();}});
-window.addEventListener('blur',release);
-document.addEventListener('visibilitychange',()=>{release();last=null;});
+function clearInput(){release();queuedUntil=-1;}
+window.addEventListener('blur',clearInput);
+document.addEventListener('visibilitychange',()=>{clearInput();last=null;});
 function obstacleOffset(o){
  const remaining=o.at-time;
  // A runner closes faster than the scrolling terrain, accelerating in its last half-second.
@@ -107,7 +118,10 @@ function step(dt){
  if(height>0){
    airtime+=dt;velocity-=(held&&velocity>0&&airtime<=.22?930:1810)*dt;
    height=Math.max(0,height+velocity*dt);
-   if(height===0)velocity=0;
+   if(height===0){
+     velocity=0;
+     if(queuedUntil>=time)takeOff();
+   }
  }
  for(const o of obstacles){
    const k=kinds[o.kind],dx=obstacleOffset(o);

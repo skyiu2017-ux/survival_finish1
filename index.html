@@ -3605,7 +3605,7 @@ function explorationChoice(p){
     {label:'자동 탐색',sub:'기존 탐색 보상',fn:()=>explore(p)},
     {label:'🏃 직접 탐색 · 20초',sub:'7개 통과 +1 / 15개 통과 +2 · 식량·물자 무작위 지급 · 22개 모두 통과하면 무작위 +1',fn:()=>{
       const box=$('choices'), frame=document.createElement('iframe');
-      frame.title=p.n+' 직접 탐색';frame.src='station.html?v=loot2&place='+encodeURIComponent(p.scene);
+      frame.title=p.n+' 직접 탐색';frame.src='station.html?v=jump3&place='+encodeURIComponent(p.scene);
       frame.style.cssText='width:100%;height:clamp(300px,56vw,445px);border:0;grid-column:1/-1';
       box.replaceChildren(frame);
       const run=S;
