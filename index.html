@@ -2946,34 +2946,44 @@ function dfDraw(ctx,st,ui){
 function performanceNow(){ return (typeof performance!=='undefined'&&performance.now)?performance.now():Date.now(); }
 
 /* ---------- 보스 문제 ---------- */
-function dfAskData(){
+function dfAskData(st={}){
   S.quizRecap=false;
-  let idx=questionPool('cho','boss').fresh.length?draw('cho','boss'):-1;
-  if(idx>=0){
-    const Q=CHO[idx];S.total++;
-    return {kind:'cho',Q,i:idx,code:toCho(Q.a[0]),recap:!!S.quizRecap};
-  }
-  // 초성 문제 42개를 모두 푼 뒤에는 미출제 객관식의 핵심 용어를 입력 문제로 전환한다.
-  // 새로운 객관식 문제를 소진한 경우에만 21일 이상 지난 복습으로 넘어간다.
-  const candidates=MC.map((Q,i)=>({Q,i})).filter(({Q,i})=>{
-    const answer=Q.o[Q.a];
-    return !S.used.mc.has(i)&&answer.length>=2&&answer.length<=18
+  S.quizTopics=S.quizTopics||{};
+  S.quizHistory=S.quizHistory||[];
+  const seen=st.bossQuizAnswers||(st.bossQuizAnswers=new Set());
+  const norm=x=>x.replace(/[\s·.ㆍ]/g,'').toLowerCase();
+  const cho=questionPool('cho','boss'), mc=questionPool('mc','boss');
+  const candidates=cho.avail.map(i=>({kind:'cho',i,Q:CHO[i]}));
+  for(const i of mc.avail){
+    const Q=MC[i],answer=Q.o[Q.a];
+    if(answer.length>=2&&answer.length<=18
       && !/(모두|해당|옳지|아닌|두 가지|복수)/.test(Q.q)
-      && /(무엇|누구|어느|어떤|나라|사건|정책|운동|제도|인물|조약|전투|혁명|체제|기구|조직|선언|회의|이론|사상)/.test(Q.q);
-  });
-  if(candidates.length){
-    const c=candidates.find(({i})=>!S.quizTopics||S.quizTopics[quizTopic('mc',i)]==null||S.day-S.quizTopics[quizTopic('mc',i)]>=7)||candidates[0];
-    S.used.mc.add(c.i);S.quizTopics=S.quizTopics||{};S.quizTopics[quizTopic('mc',c.i)]=S.day;
-    S.quizHistory=S.quizHistory||[];S.quizHistory.push({kind:'mc',idx:c.i,day:S.day});
-    S.total++;
-    return {kind:'mc',Q:{h:c.Q.q,a:[c.Q.o[c.Q.a]]},i:c.i,code:toCho(c.Q.o[c.Q.a]),recap:false};
+      && /(무엇|누구|어느|어떤|나라|사건|정책|운동|제도|인물|조약|전투|혁명|체제|기구|조직|선언|회의|이론|사상)/.test(Q.q))
+      candidates.push({kind:'mc',i,Q:{h:Q.q,a:[answer]}});
   }
-  // 모든 새로운 입력용 개념까지 소진한 경우, 예전에 틀린 것 또는 21일 지난 낱말만 복습한다.
-  const eligible=CHO.map((Q,i)=>({Q,i,last:(S.quizHistory||[]).filter(t=>t.kind==='cho'&&t.idx===i).slice(-1)[0]}))
-    .filter(x=>x.last&&S.day-x.last.day>=21);
-  const randomIndex=Math.floor(Math.random()*CHO.length);const c=eligible.length?eligible[0]:{Q:CHO[randomIndex],i:randomIndex};
-  S.quizRecap=true;S.total++;
-  return {kind:'cho',Q:c.Q,i:c.i,code:toCho(c.Q.a[0]),recap:true};
+  let pool=candidates.filter(c=>!c.Q.a.some(a=>seen.has(norm(a))));
+  if(!pool.length){
+    seen.clear();
+    pool=candidates.filter(c=>!c.Q.a.some(a=>st.bossQuizLast?.includes(norm(a))));
+    if(!pool.length)pool=candidates;
+  }
+  const fresh=c=>!S.used[c.kind].has(c.i);
+  const last=c=>{for(let j=S.quizHistory.length-1;j>=0;j--){const h=S.quizHistory[j];if(h.kind===c.kind&&h.idx===c.i)return h.day;}return -Infinity;};
+  let choices=[pool.filter(c=>c.kind==='cho'&&fresh(c)),pool.filter(c=>c.kind==='mc'&&fresh(c)),pool.filter(c=>c.kind==='cho'&&S.day-last(c)>=21),pool.filter(c=>c.kind==='cho'),pool].find(a=>a.length);
+  const keys=typeof quizStageKeys==='function'?quizStageKeys():null;
+  if(keys?.length){const sub=choices.filter(c=>keys.some(k=>JSON.stringify(c.Q).includes(k)));if(sub.length&&Math.random()<.8)choices=sub;}
+  const diverse=choices.filter(c=>quizArea(c.kind,c.i)!==st.bossQuizArea);
+  if(diverse.length)choices=diverse;
+  const c=choices[Math.floor(Math.random()*choices.length)],recap=!fresh(c);
+  st.bossQuizLast=c.Q.a.map(norm);
+  st.bossQuizLast.forEach(a=>seen.add(a));
+  st.bossQuizArea=quizArea(c.kind,c.i);
+  S.used[c.kind].add(c.i);
+  S.quizTopics[quizTopic(c.kind,c.i)]=S.day;
+  S.quizHistory.push({kind:c.kind,idx:c.i,day:S.day});
+  commitQuizSelection(c.kind,c.i);
+  S.quizRecap=recap;S.total++;
+  return {kind:c.kind,Q:c.Q,i:c.i,code:toCho(c.Q.a[0]),recap};
 }
 function dfAnswer(d,ok){
   if(ok){S.correct++;S.streak++;S.maxStreak=Math.max(S.maxStreak,S.streak);if(!d.recap)change({kn:1});}
@@ -3042,7 +3052,7 @@ function dfOpen(P,done){
   };
   const askBoss=()=>{
     const b=dfBoss(st); if(!b){ bp.classList.add('hidden'); bossOn=false; return; }
-    const d=dfAskData(); st.bq=(st.bq||0)+1;
+    const d=dfAskData(st); st.bq=(st.bq||0)+1;
     bp.classList.remove('hidden');
     bp.innerHTML=`<b>🗿 기억을 삼킨 거인</b> <span style="color:#e7b6ff">${'■'.repeat(b.hp)}${'□'.repeat(b.max-b.hp)}</span> <span class="sys">— 총알이 튕겨 나간다! 역사를 외쳐라</span><br>단서: ${d.Q.h} <span class="dfcode">${d.code}</span>`+
       `<div class="row"><input id="dfIn" placeholder="개념 입력 (띄어쓰기 상관없음)" autocomplete="off" enterkeyhint="send"><button class="primary" id="dfShout">외친다!</button><button class="ghost" id="dfPass">모르겠다</button></div>`;
